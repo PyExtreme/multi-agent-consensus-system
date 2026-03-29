@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-LLM Consensus System</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #232734;
+    --border: #2e3348;
+    --text: #e1e4ed;
+    --text2: #8b8fa3;
+    --accent: #6c5ce7;
+    --accent2: #a29bfe;
+    --green: #00b894;
+    --orange: #fdcb6e;
+    --red: #e17055;
+    --blue: #74b9ff;
+    --radius: 12px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* ── Layout ────────────────────────────── */
+  .app {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    min-height: 100vh;
+  }
+
+  /* ── Sidebar ───────────────────────────── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .logo {
+    font-size: 18px;
+    font-weight: 700;
+    padding: 8px 4px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo span { color: var(--accent2); }
+
+  .health-bar {
+    background: var(--surface2);
+    border-radius: var(--radius);
+    padding: 14px;
+    font-size: 13px;
+  }
+
+  .health-bar .label { color: var(--text2); margin-bottom: 8px; }
+
+  .model-tag {
+    display: inline-block;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    margin: 3px 2px;
+    color: var(--text2);
+  }
+
+  .model-tag.active { border-color: var(--green); color: var(--green); }
+
+  .history-title {
+    font-size: 13px;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 8px 4px 4px;
+  }
+
+  .history-list { display: flex; flex-direction: column; gap: 4px; }
+
+  .history-item {
+    background: var(--surface2);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-size: 13px;
+  }
+
+  .history-item:hover { border-color: var(--border); background: var(--bg); }
+  .history-item .prompt-preview {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+  }
+  .history-item .meta {
+    color: var(--text2);
+    font-size: 11px;
+    margin-top: 4px;
+  }
+
+  /* ── Main ──────────────────────────────── */
+  .main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .main-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 32px 40px 120px;
+  }
+
+  /* ── Input Area ────────────────────────── */
+  .input-area {
+    position: sticky;
+    bottom: 0;
+    background: linear-gradient(transparent, var(--bg) 20%);
+    padding: 24px 40px 28px;
+  }
+
+  .input-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.2s;
+  }
+
+  .input-box:focus-within { border-color: var(--accent); }
+
+  .input-box textarea {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 15px;
+    font-family: inherit;
+    resize: none;
+    min-height: 56px;
+    max-height: 200px;
+    line-height: 1.5;
+  }
+
+  .input-box textarea::placeholder { color: var(--text2); }
+
+  .input-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .iter-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text2);
+  }
+
+  .iter-control input[type="range"] {
+    width: 100px;
+    accent-color: var(--accent);
+  }
+
+  .iter-val {
+    background: var(--surface2);
+    border-radius: 6px;
+    padding: 2px 10px;
+    font-weight: 600;
+    color: var(--accent2);
+    min-width: 24px;
+    text-align: center;
+  }
+
+  .btn-run {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 28px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-run:hover { background: #5b4bd5; }
+  .btn-run:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* ── Output ────────────────────────────── */
+  .output-section { max-width: 900px; }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 0;
+    font-size: 14px;
+    color: var(--text2);
+  }
+
+  .spinner {
+    width: 18px; height: 18px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .status-steps {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+
+  .step-pill {
+    font-size: 12px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    background: var(--surface2);
+    color: var(--text2);
+    border: 1px solid var(--border);
+    transition: all 0.3s;
+  }
+
+  .step-pill.active { border-color: var(--accent); color: var(--accent2); }
+  .step-pill.done { border-color: var(--green); color: var(--green); }
+
+  /* ── Final Answer ──────────────────────── */
+  .final-answer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin: 20px 0;
+    line-height: 1.7;
+    font-size: 15px;
+  }
+
+  .final-answer h1, .final-answer h2, .final-answer h3 {
+    color: var(--accent2);
+    margin: 20px 0 10px;
+  }
+
+  .final-answer h1:first-child, .final-answer h2:first-child, .final-answer h3:first-child {
+    margin-top: 0;
+  }
+
+  .final-answer p { margin: 8px 0; }
+  .final-answer ul, .final-answer ol { margin: 8px 0 8px 24px; }
+  .final-answer li { margin: 4px 0; }
+
+  .final-answer code {
+    background: var(--bg);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--orange);
+  }
+
+  .final-answer pre {
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 16px;
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+
+  .final-answer pre code {
+    background: none;
+    padding: 0;
+    color: var(--text);
+  }
+
+  .final-answer blockquote {
+    border-left: 3px solid var(--accent);
+    padding-left: 16px;
+    color: var(--text2);
+    margin: 12px 0;
+  }
+
+  .final-answer table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 12px 0;
+  }
+
+  .final-answer th, .final-answer td {
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 13px;
+  }
+
+  .final-answer th { background: var(--surface2); }
+
+  /* ── Meta bar ──────────────────────────── */
+  .meta-bar {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin: 16px 0;
+    font-size: 13px;
+    color: var(--text2);
+  }
+
+  .meta-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .meta-item .val { color: var(--text); font-weight: 600; }
+
+  /* ── Iterations accordion ──────────────── */
+  .iterations-section { margin-top: 24px; }
+
+  .section-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    color: var(--text2);
+  }
+
+  .iter-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+
+  .iter-header {
+    padding: 14px 18px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    user-select: none;
+    transition: background 0.15s;
+  }
+
+  .iter-header:hover { background: var(--surface2); }
+
+  .iter-header .arrow {
+    transition: transform 0.2s;
+    color: var(--text2);
+    font-size: 12px;
+  }
+
+  .iter-card.open .iter-header .arrow { transform: rotate(90deg); }
+
+  .iter-body {
+    display: none;
+    padding: 0 18px 18px;
+    border-top: 1px solid var(--border);
+  }
+
+  .iter-card.open .iter-body { display: block; }
+
+  .iter-prompt {
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 12px;
+    font-size: 13px;
+    margin: 12px 0;
+    color: var(--text2);
+    max-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+
+  .model-result {
+    background: var(--bg);
+    border-radius: 8px;
+    margin: 10px 0;
+    overflow: hidden;
+  }
+
+  .model-result-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .model-result-header:hover { background: var(--surface2); }
+
+  .model-result-body {
+    display: none;
+    padding: 0 14px 14px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text2);
+    max-height: 300px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+
+  .model-result.open .model-result-body { display: block; }
+
+  /* Score bars */
+  .scores {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+
+  .score-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .score-bar .label { color: var(--text2); min-width: 80px; }
+
+  .bar-track {
+    width: 80px;
+    height: 6px;
+    background: var(--surface2);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.5s ease;
+  }
+
+  .score-bar .num { font-weight: 600; min-width: 28px; }
+
+  .refinement-note {
+    background: var(--surface2);
+    border-left: 3px solid var(--orange);
+    border-radius: 0 8px 8px 0;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--text2);
+    margin-top: 12px;
+  }
+
+  /* ── Empty state ───────────────────────── */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 60vh;
+    color: var(--text2);
+    text-align: center;
+    gap: 16px;
+  }
+
+  .empty-state .icon { font-size: 48px; opacity: 0.3; }
+  .empty-state h2 { font-size: 22px; color: var(--text); font-weight: 600; }
+  .empty-state p { font-size: 14px; max-width: 400px; line-height: 1.6; }
+
+  /* ── Responsive ────────────────────────── */
+  @media (max-width: 768px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .main-scroll { padding: 20px 16px 120px; }
+    .input-area { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 12l2 2 4-4"/></svg>
+      <span>Consensus</span> System
+    </div>
+
+    <div class="health-bar" id="health-bar">
+      <div class="label">Available Models</div>
+      <div id="model-tags">Loading...</div>
+    </div>
+
+    <div class="history-title">Recent Runs</div>
+    <div class="history-list" id="history-list">
+      <div style="font-size:13px;color:var(--text2);padding:8px;">No runs yet</div>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <div class="main">
+    <div class="main-scroll" id="main-scroll">
+      <div class="output-section" id="output">
+        <div class="empty-state" id="empty-state">
+          <div class="icon">&#9878;</div>
+          <h2>Multi-LLM Consensus</h2>
+          <p>Enter a prompt below. The system will query multiple LLMs, evaluate and compare their responses, iteratively refine, and synthesize the best answer.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Input bar -->
+    <div class="input-area">
+      <div class="input-box">
+        <textarea id="prompt-input" placeholder="Ask anything... The system will consult GPT, Claude, and Gemini to build a consensus answer." rows="2"></textarea>
+        <div class="input-controls">
+          <div class="iter-control">
+            <span>Iterations</span>
+            <input type="range" id="iter-slider" min="1" max="5" value="2">
+            <span class="iter-val" id="iter-val">2</span>
+          </div>
+          <button class="btn-run" id="btn-run" onclick="runTask()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Show Output
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = window.location.origin;
+let running = false;
+
+// ── Init ───────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  checkHealth();
+  loadHistory();
+
+  const slider = document.getElementById('iter-slider');
+  slider.addEventListener('input', () => {
+    document.getElementById('iter-val').textContent = slider.value;
+  });
+
+  const ta = document.getElementById('prompt-input');
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      runTask();
+    }
+  });
+  // Auto-resize textarea
+  ta.addEventListener('input', () => {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
+  });
+});
+
+// ── Health check ───────────────────────────────
+async function checkHealth() {
+  const el = document.getElementById('model-tags');
+  try {
+    const resp = await fetch(`${API}/health`);
+    const data = await resp.json();
+    const allModels = ['gpt-5.4', 'claude-opus-4-6', 'claude-sonnet-4-6', 'gemini-2.5-pro'];
+    const active = new Set(data.available_models || []);
+    el.innerHTML = allModels.map(m =>
+      `<span class="model-tag ${active.has(m) ? 'active' : ''}">${shortName(m)}</span>`
+    ).join('');
+  } catch {
+    el.innerHTML = '<span style="color:var(--red)">Server offline</span>';
+  }
+}
+
+function shortName(id) {
+  const map = {
+    'gpt-5.4': 'GPT-5.4',
+    'claude-opus-4-6': 'Claude Opus',
+    'claude-sonnet-4-6': 'Claude Sonnet',
+    'gemini-2.5-pro': 'Gemini Pro'
+  };
+  return map[id] || id;
+}
+
+// ── History ────────────────────────────────────
+async function loadHistory() {
+  const el = document.getElementById('history-list');
+  try {
+    const resp = await fetch(`${API}/runs?limit=20`);
+    const runs = await resp.json();
+    if (!runs.length) return;
+    el.innerHTML = runs.map(r => `
+      <div class="history-item" onclick="loadRun('${r.run_id}')">
+        <div class="prompt-preview">${escHtml(r.prompt)}</div>
+        <div class="meta">${r.task_type || 'general'} &middot; ${(r.duration_ms/1000).toFixed(1)}s</div>
+      </div>
+    `).join('');
+  } catch { /* ignore */ }
+}
+
+async function loadRun(runId) {
+  try {
+    const resp = await fetch(`${API}/runs/${runId}`);
+    const data = await resp.json();
+    renderResult(data);
+  } catch { /* ignore */ }
+}
+
+// ── Run task ───────────────────────────────────
+async function runTask() {
+  if (running) return;
+  const prompt = document.getElementById('prompt-input').value.trim();
+  if (!prompt) return;
+
+  const maxIter = parseInt(document.getElementById('iter-slider').value);
+  running = true;
+
+  const btn = document.getElementById('btn-run');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Running...';
+
+  // Show status
+  const output = document.getElementById('output');
+  output.innerHTML = buildStatusHtml(maxIter);
+
+  // Animate steps
+  const steps = ['Planning', 'Querying Models', 'Evaluating', 'Refining', 'Synthesizing'];
+  let stepIdx = 0;
+  const stepInterval = setInterval(() => {
+    if (stepIdx < steps.length) {
+      const pills = document.querySelectorAll('.step-pill');
+      if (stepIdx > 0 && pills[stepIdx - 1]) pills[stepIdx - 1].classList.replace('active', 'done');
+      if (pills[stepIdx]) pills[stepIdx].classList.add('active');
+      stepIdx++;
+    }
+  }, 3000);
+
+  try {
+    const resp = await fetch(`${API}/run-task`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, max_iterations: maxIter })
+    });
+    const data = await resp.json();
+    clearInterval(stepInterval);
+    renderResult(data);
+    loadHistory();
+  } catch (err) {
+    clearInterval(stepInterval);
+    output.innerHTML = `<div style="color:var(--red);padding:40px 0;text-align:center;">
+      <h3>Error</h3><p>${escHtml(err.message)}</p>
+      <p style="margin-top:8px;color:var(--text2);">Make sure the server is running and API keys are configured.</p>
+    </div>`;
+  } finally {
+    running = false;
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg> Show Output`;
+  }
+}
+
+function buildStatusHtml(maxIter) {
+  const steps = ['Planning', 'Querying Models', 'Evaluating', 'Refining', 'Synthesizing'];
+  return `
+    <div class="status-bar">
+      <div class="spinner"></div>
+      <span>Processing your prompt across multiple models...</span>
+    </div>
+    <div class="status-steps">
+      ${steps.map(s => `<span class="step-pill">${s}</span>`).join('')}
+    </div>
+  `;
+}
+
+// ── Render result ──────────────────────────────
+function renderResult(data) {
+  if (data.error && !data.final_answer) {
+    document.getElementById('output').innerHTML = `
+      <div style="color:var(--red);padding:40px 0;">
+        <h3>Error</h3><p>${escHtml(data.error)}</p>
+      </div>`;
+    return;
+  }
+
+  const html = `
+    ${buildMetaBar(data)}
+    <div class="final-answer" id="final-answer">${renderMarkdown(data.final_answer)}</div>
+    ${buildIterations(data.iterations || [])}
+  `;
+
+  const output = document.getElementById('output');
+  output.innerHTML = html;
+  document.getElementById('main-scroll').scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function buildMetaBar(data) {
+  return `
+    <div class="meta-bar">
+      <div class="meta-item">Run <span class="val">${data.run_id || '—'}</span></div>
+      <div class="meta-item">Task <span class="val">${data.task_type || '—'}</span></div>
+      <div class="meta-item">Best Model <span class="val">${shortName(data.best_model || '')}</span></div>
+      <div class="meta-item">Duration <span class="val">${((data.total_duration_ms || 0) / 1000).toFixed(1)}s</span></div>
+      <div class="meta-item">Iterations <span class="val">${(data.iterations || []).length}</span></div>
+    </div>
+  `;
+}
+
+function buildIterations(iters) {
+  if (!iters.length) return '';
+  return `
+    <div class="iterations-section">
+      <div class="section-title">Iteration Details</div>
+      ${iters.map((it, idx) => buildIterCard(it, idx, iters.length)).join('')}
+    </div>
+  `;
+}
+
+function buildIterCard(it, idx, total) {
+  const bestScore = Math.max(...(it.evaluation_scores || []).map(e => e.weighted_total || 0), 0);
+  return `
+    <div class="iter-card${idx === total - 1 ? ' open' : ''}" onclick="toggleIter(this, event)">
+      <div class="iter-header">
+        <span>Iteration ${it.iteration} &nbsp;<span style="color:var(--text2);font-size:12px;">best score: ${bestScore.toFixed(2)}</span></span>
+        <span class="arrow">&#9654;</span>
+      </div>
+      <div class="iter-body">
+        <div style="font-size:12px;color:var(--text2);margin-top:8px;">Prompt used:</div>
+        <div class="iter-prompt">${escHtml(it.prompt || '')}</div>
+
+        <div style="font-size:12px;color:var(--text2);margin-top:8px;">Model responses:</div>
+        ${(it.model_outputs || []).map(mo => buildModelResult(mo, it.evaluation_scores)).join('')}
+
+        ${it.refinement_notes ? `<div class="refinement-note"><strong>Refinement:</strong> ${escHtml(it.refinement_notes)}</div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function buildModelResult(mo, scores) {
+  const score = (scores || []).find(s => s.model_id === mo.model_id) || {};
+  const hasError = !!mo.error;
+  return `
+    <div class="model-result" onclick="toggleModel(this, event)">
+      <div class="model-result-header">
+        <span>
+          ${shortName(mo.model_id)}
+          ${hasError ? '<span style="color:var(--red);font-size:11px;"> (error)</span>' : ''}
+          <span style="color:var(--text2);font-size:11px;margin-left:8px;">${mo.latency_ms ? mo.latency_ms.toFixed(0) + 'ms' : ''}</span>
+        </span>
+        <span style="font-weight:700;color:${scoreColor(score.weighted_total)}">${score.weighted_total != null ? score.weighted_total.toFixed(2) : '—'}</span>
+      </div>
+      ${!hasError ? buildScoreBars(score) : ''}
+      <div class="model-result-body">${hasError ? escHtml(mo.error) : escHtml(mo.response_text || '')}</div>
+    </div>
+  `;
+}
+
+function buildScoreBars(score) {
+  if (!score || score.accuracy == null) return '';
+  const dims = [
+    { label: 'Accuracy', val: score.accuracy },
+    { label: 'Completeness', val: score.completeness },
+    { label: 'Depth', val: score.depth },
+    { label: 'Usefulness', val: score.usefulness },
+  ];
+  return `<div class="scores" style="padding:0 14px;">${dims.map(d => `
+    <div class="score-bar">
+      <span class="label">${d.label}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${d.val * 10}%;background:${scoreColor(d.val)}"></div></div>
+      <span class="num" style="color:${scoreColor(d.val)}">${d.val.toFixed(1)}</span>
+    </div>
+  `).join('')}</div>`;
+}
+
+function scoreColor(val) {
+  if (val == null) return 'var(--text2)';
+  if (val >= 8) return 'var(--green)';
+  if (val >= 6) return 'var(--blue)';
+  if (val >= 4) return 'var(--orange)';
+  return 'var(--red)';
+}
+
+// ── Toggle helpers ─────────────────────────────
+function toggleIter(el, e) {
+  if (e.target.closest('.iter-body')) return;
+  el.classList.toggle('open');
+}
+
+function toggleModel(el, e) {
+  if (e.target.closest('.model-result-body')) return;
+  el.classList.toggle('open');
+}
+
+// ── Utils ──────────────────────────────────────
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str || '';
+  return div.innerHTML;
+}
+
+function renderMarkdown(text) {
+  if (!text) return '<span style="color:var(--text2)">No output</span>';
+  try {
+    return marked.parse(text);
+  } catch {
+    return `<pre>${escHtml(text)}</pre>`;
+  }
+}
+</script>
+</body>
+</html>
